@@ -166,15 +166,19 @@ if __name__ == '__main__':
 
     model = ActorCritic(env.observation_space.shape, env.action_space.n).to(device)
     # ✨ [수정] PPO에서 일반적으로 사용되는 안정적인 학습률로 조정
-    optimizer = optim.Adam(model.parameters(), lr=0.003)
+    optimizer = optim.Adam(model.parameters(), lr=0.0003)
 
     model, all_rewards, all_losses, all_relocations, all_success_rates = train_ppo_stable(
-        env, model, optimizer, num_total_steps=70000, rollout_length=128,
-        batch_size=64, K_epochs=3, device=device, eps_clip=0.2, gamma=1.0,
+        env, model, optimizer, num_total_steps=300000, rollout_length=1024,
+        batch_size=64, K_epochs=4, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
     )
 
     file_path = './results/';
     os.makedirs(file_path, exist_ok=True)
+
+    df_result = pd.DataFrame({'Episode': range(1, len(all_rewards) + 1), 'Reward': all_rewards, 'Relocations': all_relocations})
+    result_file_path = 'Training result_3.xlsx'
+    df_result.to_excel(file_path + result_file_path, index=False)
 
     # --- 그래프 그리기 (3개의 그래프) ---
     fig, axes = plt.subplots(3, 1, figsize=(12, 15))
@@ -201,7 +205,7 @@ if __name__ == '__main__':
     axes[2].set_ylabel('Relocation Count');
     axes[2].grid(True)
 
-    plt.savefig(os.path.join(file_path, f'PPO_Training_Metrics_2.png'));
+    plt.savefig(os.path.join(file_path, f'PPO_Training_Metrics_3.png'));
     plt.show()
 
     # === 평가 모드 ===

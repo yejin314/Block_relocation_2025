@@ -50,7 +50,7 @@ class GridEnv(gym.Env):
         }
 
         if not self._is_in_bounds(nxt_block):
-            return self._get_obs(), -0.1, self.done, info
+            return self._get_obs(), 0, self.done, info
 
         # --- ✨ [추가] 가상 영역 로직 ---
         # 현재 블록 위치를 기준으로 가상 영역 생성
@@ -86,7 +86,7 @@ class GridEnv(gym.Env):
 
         if self.yellow_block['col2'] == self.grid_cols - 1:
             self.done = True
-            reward += 0.0
+            reward += 0
             info['success'] = True
 
         return self._get_obs(), reward, self.done, info
