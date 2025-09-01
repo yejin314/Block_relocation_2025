@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import time
 import numpy as np
 # ✨ 'environment.py'를 임포트하도록 수정
-from environment_gemini_3 import GridEnv
+from environment_gemini_5 import GridEnv
 from collections import deque
 import pandas as pd
 import os
@@ -100,7 +100,7 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
                 total_reward = sum(episode_rewards)
                 all_rewards.append(total_reward)
                 recent_rewards.append(total_reward)
-                all_relocations.append(env.num_relocations)
+                all_relocations.append(env.num_interactions)
 
                 # ✨ [수정] info 딕셔너리를 사용하여 성공 여부 판단
                 if info.get('success', False):
@@ -112,7 +112,7 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
 
                 print(
                     f"[에피소드 종료] Ep {episode_num + 1} | 결과: {termination_log} | "
-                    f"보상: {total_reward:.3f} | 길이: {episode_len} | 재배치: {env.num_relocations}", flush=True
+                    f"보상: {total_reward:.3f} | 길이: {episode_len} | 재배치: {env.num_interactions}", flush=True
                 )
                 episode_rewards, episode_len = [], 0
                 episode_num += 1
@@ -177,7 +177,7 @@ if __name__ == '__main__':
     os.makedirs(file_path, exist_ok=True)
 
     df_result = pd.DataFrame({'Episode': range(1, len(all_rewards) + 1), 'Reward': all_rewards, 'Relocations': all_relocations})
-    result_file_path = 'Training result_3.xlsx'
+    result_file_path = 'Training result_5.xlsx'
     df_result.to_excel(file_path + result_file_path, index=False)
 
     # --- 그래프 그리기 (3개의 그래프) ---
@@ -205,7 +205,7 @@ if __name__ == '__main__':
     axes[2].set_ylabel('Relocation Count');
     axes[2].grid(True)
 
-    plt.savefig(os.path.join(file_path, f'PPO_Training_Metrics_3.png'));
+    plt.savefig(os.path.join(file_path, f'PPO_Training_Metrics_5.png'));
     plt.show()
 
     # === 평가 모드 ===
