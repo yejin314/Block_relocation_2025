@@ -169,7 +169,7 @@ if __name__ == '__main__':
     optimizer = optim.Adam(model.parameters(), lr=0.0003)
 
     model, all_rewards, all_losses, all_relocations, all_success_rates = train_ppo_stable(
-        env, model, optimizer, num_total_steps=300000, rollout_length=1024,
+        env, model, optimizer, num_total_steps=500000, rollout_length=1024,
         batch_size=64, K_epochs=4, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
     )
 
