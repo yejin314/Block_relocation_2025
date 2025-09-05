@@ -25,9 +25,12 @@ class GridEnv(gym.Env):
 
     def reset(self):
         # ... (이전과 동일)
-        self.yellow_block = {'row1': 1, 'col1': 0, 'row2': 3, 'col2': 1}
+        self.yellow_block = {'row1': 0, 'col1': 0, 'row2': 1, 'col2': 0}
         self.gray_blocks = [
-            {'row1': 2, 'col1': 2, 'row2': 3, 'col2': 3},
+            {'row1': 0, 'col1': 3, 'row2': 0, 'col2': 3},
+            {'row1': 3, 'col1': 0, 'row2': 3, 'col2': 1},
+            {'row1': 3, 'col1': 3, 'row2': 4, 'col2': 3},
+            {'row1': 3, 'col1': 4, 'row2': 3, 'col2': 4},
         ]
         self.done = False
         self.num_interactions = 0

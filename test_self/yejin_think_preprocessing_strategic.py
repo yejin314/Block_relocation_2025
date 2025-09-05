@@ -3,12 +3,13 @@ from collections import deque
 from copy import deepcopy
 
 # --- 기본 설정 및 헬퍼 함수 (이전과 동일) ---
-GRID_ROWS = 4
-GRID_COLS = 5
+GRID_ROWS = 5
+GRID_COLS = 6
 
-yellow_block = {'row1': 1, 'col1': 0, 'row2': 2, 'col2': 1}
+yellow_block = {'row1': 4, 'col1': 1, 'row2': 5, 'col2': 1}
 gray_blocks = [
-    {'row1': 1, 'col1': 2, 'row2': 2, 'col2': 2},
+    {'row1': 2, 'col1': 3, 'row2': 4, 'col2': 4},
+
 
 ]
 directions = [(-1, 0, "up"), (1, 0, "down"), (0, -1, "left"), (0, 1, "right")]
