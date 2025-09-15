@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import time
 import numpy as np
 # ✨ 'environment.py'를 임포트하도록 수정
-from test_self.environment.environment_gemini_6 import GridEnv
+from test_self.environment.environment_gemini_10 import GridEnv
 from collections import deque
 import pandas as pd
 import os
@@ -68,20 +68,24 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
 
     model.to(device)
     scaler = torch.cuda.amp.GradScaler(enabled=(device == "cuda"))
-    all_rewards, all_losses, all_relocations, all_success_rates = [], [], [], []
+    all_rewards, all_losses, all_relocations, all_success_rates, all_steps = [], [], [], [], []
 
     recent_rewards = deque(maxlen=20)
-    recent_successes = deque(maxlen=100)  # 최근 100개 에피소드의 성공 여부 기록
+    recent_successes = deque(maxlen=100)
 
-    episode_rewards, episode_num, episode_len = [], 0, 0
+    # ✨ [수정] episode_path 리스트 추가
+    episode_rewards, episode_num, episode_len, episode_path = [], 0, 0, []
     state = env.reset()
+    # ✨ [수정] 초기 위치를 경로에 추가 (환경에 따라 info['block_pos'] 대신 다른 키일 수 있음)
+    # env.reset()이 info를 반환하지 않으므로, 초기 상태에서 위치를 직접 가져오는 로직이 필요할 수 있습니다.
+    # 여기서는 첫 step 이후부터 경로를 기록하는 것으로 가정합니다.
 
     for global_step in range(0, num_total_steps, rollout_length):
         success_rate = (np.mean(recent_successes) * 100) if recent_successes else 0
-        all_success_rates.append(success_rate)  # 그래프를 위해 성공률 저장
+        all_success_rates.append(success_rate)
 
         print(
-            f"[진행] Step {global_step}/{num_total_steps} | "
+            f"\n[진행] Step {global_step}/{num_total_steps} | "
             f"최근 평균 보상: {np.mean(recent_rewards):.3f} | "
             f"최근 성공률: {success_rate:.1f}% | "
             f"최신 Loss: {all_losses[-1] if all_losses else 'N/A'}",
@@ -97,14 +101,20 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
                 action = dist.sample()
 
             next_state, reward, done, info = env.step(action.item())
-            episode_rewards.append(reward);
+
+            # ✨ [수정] info 딕셔너리에서 블록 위치를 가져와 경로에 추가
+            # 'block_pos'는 예시이며, 실제 environment.py에 정의된 키를 사용해야 합니다.
+            if 'block_pos' in info:
+                episode_path.append(info['block_pos'])
+
+            episode_rewards.append(reward)
             episode_len += 1
-            states.append(state_t);
-            actions.append(action);
+            states.append(state_t)
+            actions.append(action)
             log_probs.append(dist.log_prob(action))
-            values.append(value.item());
-            rewards.append(reward);
-            masks.append(1 - int(done));
+            values.append(value.item())
+            rewards.append(reward)
+            masks.append(1 - int(done))
             old_values.append(value)
             state = next_state
 
@@ -114,7 +124,6 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
                 recent_rewards.append(total_reward)
                 all_relocations.append(env.num_interactions)
 
-                # ✨ [수정] info 딕셔너리를 사용하여 성공 여부 판단
                 if info.get('success', False):
                     termination_log = "성공 (Success)"
                     recent_successes.append(1)
@@ -126,10 +135,17 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
                     f"[에피소드 종료] Ep {episode_num + 1} | 결과: {termination_log} | "
                     f"보상: {total_reward:.3f} | 길이: {episode_len} | 재배치: {env.num_interactions}", flush=True
                 )
-                episode_rewards, episode_len = [], 0
+                # ✨ [수정] 저장된 이동 경로 출력
+                print(f"  - 이동 경로: {episode_path}", flush=True)
+
+                all_steps.append(episode_len)
+
+                # ✨ [수정] 다음 에피소드를 위해 변수들 초기화
+                episode_rewards, episode_len, episode_path = [], 0, []
                 episode_num += 1
                 state = env.reset()
 
+        # ... (이하 코드는 동일) ...
         with torch.no_grad(), torch.cuda.amp.autocast(enabled=(device == "cuda")):
             _, last_value_tensor = model(
                 last_state_t := torch.tensor(state, dtype=torch.float32, device=device).unsqueeze(0))
@@ -167,7 +183,7 @@ def train_ppo_stable(env, model, optimizer, num_total_steps=50000,
                 scaler.update()
         all_losses.append(np.mean(rollout_losses))
 
-    return model, all_rewards, all_losses, all_relocations, all_success_rates
+    return model, all_rewards, all_steps, all_losses, all_relocations, all_success_rates
 
 
 # === 실행 ===
@@ -178,19 +194,19 @@ if __name__ == '__main__':
 
     model = ActorCritic(env.observation_space.shape, env.action_space.n).to(device)
     # ✨ [수정] PPO에서 일반적으로 사용되는 안정적인 학습률로 조정
-    optimizer = optim.Adam(model.parameters(), lr=0.0001)
+    optimizer = optim.Adam(model.parameters(), lr=0.0003)
 
-    model, all_rewards, all_losses, all_relocations, all_success_rates = train_ppo_stable(
-        env, model, optimizer, num_total_steps=200000, rollout_length=1024,
-        batch_size=64, K_epochs=4, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
+    model, all_rewards, all_steps, all_losses, all_relocations, all_success_rates = train_ppo_stable(
+        env, model, optimizer, num_total_steps=200000, rollout_length=2048,
+        batch_size=128, K_epochs=4, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
     )
 
     file_path = './results/';
     os.makedirs(file_path, exist_ok=True)
 
-    env_path = f'_{env.grid_rows}x{env.grid_cols}_재배치 불필요_3rdcase'
+    env_path = f'_{env.grid_rows}x{env.grid_cols}_재배치 필요_4'
 
-    df_result = pd.DataFrame({'Episode': range(1, len(all_rewards) + 1), 'Reward': all_rewards, 'Relocations': all_relocations})
+    df_result = pd.DataFrame({'Episode': range(1, len(all_rewards) + 1), 'Steps': all_steps,'Reward': all_rewards, 'Relocations': all_relocations})
     result_file_path = 'Training result' + env_path + '.xlsx'
     df_result.to_excel(file_path + result_file_path, index=False)
 

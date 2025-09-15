@@ -11,23 +11,51 @@ from collections import deque
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from test_self.environment.environment_gemini_6_curriculum import GridEnv, block_moved
+from test_self.environment.environment_gemini_8_curriculum import GridEnv, block_moved
+
+
+class ResidualBlock(nn.Module):
+    def __init__(self, channels):
+        super(ResidualBlock, self).__init__()
+        self.conv = nn.Sequential(
+            nn.Conv2d(channels, channels, kernel_size=3, padding=1),
+            nn.ReLU(),
+            nn.Conv2d(channels, channels, kernel_size=3, padding=1)
+        )
+        self.relu = nn.ReLU()
+
+    def forward(self, x):
+        residual = x
+        out = self.conv(x)
+        out += residual # ✨ 핵심: 입력값을 다시 더해줌 (지름길)
+        out = self.relu(out)
+        return out
 
 
 class ActorCritic(nn.Module):
     def __init__(self, input_shape, num_actions):
         super(ActorCritic, self).__init__()
-        self.conv = nn.Sequential(
-            nn.Conv2d(input_shape[0], 64, 3, padding=1), nn.ReLU(),
-            nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(),
-            nn.Conv2d(128, 128, 3, padding=1), nn.ReLU())
-        with torch.no_grad(): conv_out_size = self.conv(torch.zeros(1, *input_shape)).view(1, -1).size(1)
+        self.conv_in = nn.Sequential(
+            nn.Conv2d(input_shape[0], 128, kernel_size=3, padding=1),
+            nn.ReLU()
+        )
+        # ✨ [변경] ResNet 블록 추가로 모델 깊이 증가
+        self.residual_blocks = nn.Sequential(
+            ResidualBlock(128),
+            ResidualBlock(128),
+            ResidualBlock(128)
+        )
+        with torch.no_grad():
+            conv_out_size = self.residual_blocks(self.conv_in(torch.zeros(1, *input_shape))).view(1, -1).size(1)
+
         self.fc = nn.Sequential(nn.Linear(conv_out_size, 512), nn.ReLU())
         self.policy_head = nn.Linear(512, num_actions)
         self.value_head = nn.Linear(512, 1)
 
     def forward(self, x):
-        x = self.conv(x).view(x.size(0), -1)
+        x = self.conv_in(x)
+        x = self.residual_blocks(x)
+        x = x.view(x.size(0), -1)
         x = self.fc(x)
         return self.policy_head(x), self.value_head(x)
 
@@ -145,45 +173,70 @@ def train_ppo(env, model, optimizer, num_total_steps=300000, rollout_length=2048
 
 
 def run_curriculum_learning():
-    # --- ✨ [핵심 변경] 난이도별 스텝 수를 딕셔너리로 정의 ---
     curriculum_steps = {
-        'easy': 150_000,  # 쉬운 단계는 짧게 (기본 개념만 학습)
-        'medium': 400_000,  # 중간 단계는 보통
-        'hard': 800_000  # 어려운 단계는 길게 (충분한 탐험 보장)
+        'easy': 150_000,
+        'medium': 400_000,
+        'hard': 800_000,
     }
 
-    # 커리큘럼 순서는 리스트로 별도 관리
+    # ✨ [핵심 변경] 난이도별 하이퍼파라미터 딕셔너리 정의
+    curriculum_hyperparams = {
+        'easy': {
+            'lr': 5e-4,  # 쉬운 단계: 빠르게 학습하기 위해 학습률 약간 높임
+            'entropy_coef': 0.01,  # 쉬운 단계: 탐험보다 수렴에 집중
+            'K_epochs': 4,  # 쉬운 단계: 데이터 재활용 횟수 줄여 과적합 방지
+            'batch_size': 64,  # 쉬운 단계: 미니배치 크기 줄여 업데이트 빈도 높임
+        },
+        'medium': {
+            'lr': 3e-4,  # 중간 단계: 표준 학습률
+            'entropy_coef': 0.015,  # 중간 단계: 적절한 탐험 유지
+            'K_epochs': 8,
+            'batch_size': 128,
+        },
+        'hard': {
+            'lr': 1e-4,  # 어려운 단계: 안정적인 미세 조정을 위해 학습률 낮춤
+            'entropy_coef': 0.025,  # 어려운 단계: 복잡한 문제 해결을 위한 적극적인 탐험 유도
+            'K_epochs': 10,
+            'batch_size': 128,
+        }
+    }
+
     curriculum_order = ['easy', 'medium', 'hard']
 
-    lr = 1e-4
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = None
     all_stage_rewards, all_stage_interactions = {}, {}
 
-    # --- 각 단계를 순차적으로 학습 ---
     for i, difficulty in enumerate(curriculum_order):
         print(f"\n--- 💡 커리큘럼 단계 {i + 1}/{len(curriculum_order)}: '{difficulty}' 난이도 학습 시작 ---")
 
-        env = GridEnv(grid_rows=5, grid_cols=6, difficulty=difficulty)
+        env = GridEnv(difficulty=difficulty)
 
-        # 이전 단계 모델 불러오기
         if model is None:
             model = ActorCritic(env.observation_space.shape, env.action_space.n).to(device)
         else:
-            model.load_state_dict(torch.load(f"model_{curriculum_order[i - 1]}.pth", map_location=device))
+            model_path_to_load = f"model_{curriculum_order[i - 1]}.pth"
+            if os.path.exists(model_path_to_load):
+                print(f"'{model_path_to_load}' 에서 학습된 모델 가중치를 불러옵니다...")
+                model.load_state_dict(torch.load(model_path_to_load, map_location=device))
+            else:
+                print(f"경고: '{model_path_to_load}' 파일을 찾을 수 없습니다. 이전 단계 학습을 건너뜁니다.")
 
-        optimizer = optim.Adam(model.parameters(), lr=lr)
+        # ✨ [핵심 변경] 현재 난이도에 맞는 하이퍼파라미터를 가져옴
+        current_hyperparams = curriculum_hyperparams[difficulty]
 
-        # ✨ [핵심 변경] 해당 난이도에 맞는 스텝 수를 가져와서 전달
-        steps_for_this_stage = curriculum_steps[difficulty]
+        optimizer = optim.Adam(model.parameters(), lr=current_hyperparams['lr'])  # ✨ [변경]
 
         model, stage_rewards, stage_interactions = train_ppo(
             env, model, optimizer,
-            num_total_steps=steps_for_this_stage,  # 👈 이 부분
+            num_total_steps=curriculum_steps[difficulty],
             device=device,
-            K_epochs=10,
-            batch_size=128,
-            entropy_coef=0.015
+            # ✨ [핵심 변경] 난이도별 하이퍼파라미터 전달
+            K_epochs=current_hyperparams['K_epochs'],
+            batch_size=current_hyperparams['batch_size'],
+            entropy_coef=current_hyperparams['entropy_coef'],
+            # gamma, lam, eps_clip은 모든 난이도에서 동일하게 적용하거나, 필요 시 추가할 수 있습니다.
+            # 현재 train_ppo의 기본값을 사용하도록 둡니다.
         )
 
         all_stage_rewards[difficulty] = stage_rewards
