@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import time
 import numpy as np
 # ✨ 'environment.py'를 임포트하도록 수정
-from test_self.environment.environment_gemini_10 import GridEnv
+from test_self.environment.environment_gemini_8 import GridEnv
 from collections import deque
 import pandas as pd
 import os
@@ -194,17 +194,17 @@ if __name__ == '__main__':
 
     model = ActorCritic(env.observation_space.shape, env.action_space.n).to(device)
     # ✨ [수정] PPO에서 일반적으로 사용되는 안정적인 학습률로 조정
-    optimizer = optim.Adam(model.parameters(), lr=0.0003)
+    optimizer = optim.Adam(model.parameters(), lr=0.0001)
 
     model, all_rewards, all_steps, all_losses, all_relocations, all_success_rates = train_ppo_stable(
-        env, model, optimizer, num_total_steps=200000, rollout_length=2048,
-        batch_size=128, K_epochs=4, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
+        env, model, optimizer, num_total_steps=200000, rollout_length=1024,
+        batch_size=128, K_epochs=10, device=device, eps_clip=0.2, gamma=1.0, entropy_coef=0.001
     )
 
     file_path = './results/';
     os.makedirs(file_path, exist_ok=True)
 
-    env_path = f'_{env.grid_rows}x{env.grid_cols}_재배치 필요_4'
+    env_path = f'_{env.grid_rows}x{env.grid_cols}_재배치 필요_2_2ndcase'
 
     df_result = pd.DataFrame({'Episode': range(1, len(all_rewards) + 1), 'Steps': all_steps,'Reward': all_rewards, 'Relocations': all_relocations})
     result_file_path = 'Training result' + env_path + '.xlsx'
@@ -221,11 +221,12 @@ if __name__ == '__main__':
     axes[0].set_ylabel('Total Reward');
     axes[0].grid(True)
 
-    # 2. 성공률 그래프
-    axes[1].plot(all_success_rates, color='tab:orange', label='Success Rate')
-    axes[1].set_title('Episode Success Rate (%)');
-    axes[1].set_xlabel('Rollout Step');
-    axes[1].set_ylabel('Success Rate (%)');
+    # 2. 에피소드별 스텝 수 그래프 (이동 평균)
+    axes[1].plot(pd.Series(all_steps).rolling(20).mean(), color='tab:orange',
+                 label=f'Smoothed Steps')
+    axes[1].set_title('Steps per Episode (Smoothed)');
+    axes[1].set_xlabel('Episode');
+    axes[1].set_ylabel('Steps');
     axes[1].grid(True)
 
     # 3. 재배치 횟수 그래프
